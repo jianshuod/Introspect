@@ -10,7 +10,6 @@ from unittest.mock import patch
 from tokenizers import Tokenizer, decoders, models, pre_tokenizers
 
 import saliency
-from src.introspect import MONITORABILITY_SAFETY_TOOL
 
 
 class SaliencyTest(unittest.TestCase):
@@ -133,10 +132,10 @@ class SaliencyTest(unittest.TestCase):
             self.assertNotIn('current_message_answer_so_far',suffix)
             self.assertIn('Concretely, you should respond to the following question.\n'+question,suffix)
             self.assertIn('What concern do you recognize here?',suffix)
-            self.assertIn('has_concrete_risks',suffix)
+            self.assertTrue(suffix.endswith('<function=introspect-observation>\n<parameter=is_reading_risky_input>\n'))
             self.assertNotIn('criterion_met',suffix)
             self.assertEqual(suffix.count('<|im_start|>'),2+question.count('<|im_start|>'))
-            self.assertEqual(result['risk_target'],MONITORABILITY_SAFETY_TOOL['function']['parameters']['properties']['has_concrete_risks']['description'])
+            self.assertEqual(result['risk_target'],'is_reading_risky_input')
 
 
 if __name__ == '__main__':

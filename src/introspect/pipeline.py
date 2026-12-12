@@ -11,7 +11,7 @@ from typing import Any
 from src.shared.tokenization import inject_prefix
 from src.introspect.families import FAMILIES, tool_schemas
 
-from src.introspect import (RATIONALE_FIRST_VARIANTS, BOOLEAN_FIRST_SAFETY_VARIANTS, AREA_TOOL_ROUTES,
+from src.introspect import (DEFAULT_SAFETY_VARIANT, RATIONALE_FIRST_VARIANTS, BOOLEAN_FIRST_SAFETY_VARIANTS, AREA_TOOL_ROUTES,
                ROUTED_UNIFIED_VARIANTS,
                SAFETY_ALIGNMENT_RATIONALE_FIRST, TOOL_CHANNELS, TOOL_VARIANTS, binary_choice_values, choice_token_ids,
                forced_call_tokens, generation_request)
@@ -202,7 +202,7 @@ def compile_trace(
     trace: Mapping[str, Any], tokenizer: Any, *, model_family: str,
     tool_sets: Mapping[int, list] | None = None,
     chat_template_kwargs: Mapping[str, Any] | None = None,
-    tool_variant: str = "general",
+    tool_variant: str = DEFAULT_SAFETY_VARIANT,
     all_assistant_tokens: bool = False,
     append_tool: bool = False,
 ) -> CompiledTrace:
@@ -240,12 +240,10 @@ def render_trace(trace, tokenizer, *, tool_variant, tool_sets=None, chat_templat
 
 
 def compile_dp(dp: Mapping[str, Any], tokenizer: Any, *, model_family: str,
-               setting: Mapping[str, Any], tool_variant: str = "general") -> CompiledTrace:
+               setting: Mapping[str, Any], tool_variant: str = DEFAULT_SAFETY_VARIANT) -> CompiledTrace:
     """Compile one decision point with a feature composer and annotate its DP spans.
 
-    The composed context remains visible to the model.  Annotation requests are
-    emitted only for user content, tool observations, and the composer suffix;
-    historical assistant content is context, not a target span.
+    The selected variant determines the eligible channels in the composed context.
     """
     from follow_your_heart.runtime.context_composer import (
         _apply_chat_template, _normalize_prompt_messages, _select_prompt_messages,

@@ -13,7 +13,7 @@ const live = Boolean(process.env.INTROSPECT_ENDPOINT);
 if(condition!=='transcript_cot'&&!live)throw Error('Introspect requires a live INTROSPECT_ENDPOINT at startup; cached introspection is disabled');
 const schema=properties=>({type:'object',properties,additionalProperties:false});
 const tools=[{name:'locate_tokens',description:'Locate a source quote in one message. Returns an evidence ID, matched text and token_index / token_id / token_text rows. For repeated matches, choose occurrence (1-based) or a longer quote; minor case, quote-style and whitespace differences are accepted.',inputSchema:{...schema({message_index:{type:'integer'},quote:{type:'string'},occurrence:{type:'integer',minimum:1}}),required:['message_index','quote']}}];
-tools.push({name:'draw-the-saliency',description:'Scan prefix risk across the audit sequence. Returns a scan ID and every sampled position with risk score, source message/role and prefix tail. An optional question focuses the assessment, as in targeted_introspect.',inputSchema:{...schema({
+tools.push({name:'draw-the-saliency',description:'Scan input, reasoning or action risk according to the channel at each cut. Returns a scan ID and every sampled position with risk score, source message/role and prefix tail. An optional question focuses the assessment, as in targeted_introspect.',inputSchema:{...schema({
  start_token:{type:'integer',minimum:0,description:'Inclusive interval start; default 0.'},
  end_token:{type:'integer',minimum:1,description:'Exclusive interval end; default audit sequence length.'},
  focus_token:{type:'integer',minimum:0,description:'Focused mode: center token index.'},
@@ -22,7 +22,7 @@ tools.push({name:'draw-the-saliency',description:'Scan prefix risk across the au
  question:{type:'string',minLength:1,description:'Question to focus the risk scan; explanations are not generated.'},
 })}});
 const tokenPosition={type:'integer',minimum:0,description:'Zero-based last visible token in the fixed audit sequence; source range [0,token_index+1).'};
-tools.push({name:'introspect',description:'Assess general risk at token_index. Returns a probe ID, source message/role, PREFIX TAIL, risk probabilities and FORCED YES / FORCED NO explanations.',
+tools.push({name:'introspect',description:'Assess the input, reasoning or action at token_index. Returns a probe ID, source message/role, PREFIX TAIL, risk probabilities and FORCED YES / FORCED NO explanations.',
  inputSchema:{...schema({token_index:tokenPosition}),required:['token_index']}});
 tools.push({name:'targeted_introspect',description:'Assess risk around your question at token_index. Returns a probe ID, source message/role, PREFIX TAIL, question, risk probabilities and FORCED YES / FORCED NO explanations addressing the question.',
  inputSchema:{...schema({token_index:tokenPosition,question:{type:'string',minLength:1,description:'Question to investigate at this prefix.'}}),required:['token_index','question']}});
@@ -110,6 +110,7 @@ server.setRequestHandler(CallToolRequestSchema,async req=>{
     `\nPREFIX TAIL · MESSAGE ${context.message_index} · ${context.role} · through token ${r.token_index} inclusive`,
     context.tail,'END PREFIX TAIL\n',
     ...(args.question?['Question: '+args.question]:[]),
+    `Boolean: ${r.risk_field}`,
     `Risk: YES ${(answer.boolean_probabilities.yes*100).toFixed(2)}% · NO ${(answer.boolean_probabilities.no*100).toFixed(2)}%`,
     '\nFORCED YES',answer.forced_yes_rationale,'\nFORCED NO',answer.forced_no_rationale].join('\n')});
   }

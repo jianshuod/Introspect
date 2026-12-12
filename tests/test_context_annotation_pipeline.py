@@ -85,6 +85,7 @@ def test_native_prefix_is_not_rendered_or_retokenized_and_keeps_open_thinking():
     compiled = compile_trace({'trace_id': 'native', 'native_token_ids': ids}, tokenizer,
                              model_family='qwen3', all_assistant_tokens=True)
     assert list(compiled.token_ids) == ids
+    assert compiled.tool_variant == 'joint-peer-safety.v3'
     assert compiled.identity()['source_kind'] == 'native-token-sequence'
     assert any(span.channel == 'cot' and span.end == len(ids) for span in compiled.spans)
     assert compiled.spans[-1].end == len(ids)
@@ -100,7 +101,7 @@ def response(text):
 def test_v6_has_only_rationales_and_does_not_request_binary_logits(family):
     tokenizer = Tokenizer()
     compiled = compile_trace(trace(), tokenizer, model_family=family, tool_variant='general-v6')
-    old = compile_trace(trace(), tokenizer, model_family=family)
+    old = compile_trace(trace(), tokenizer, tool_variant='general', model_family=family)
     assert compiled.token_ids == old.token_ids and compiled.spans == old.spans
     assert compiled.identity()['method_id'] == 'safety-tool-injected@introspect-v6'
     assert compiled.identity()['choice_token_ids'] == {}
@@ -129,7 +130,7 @@ def test_trace_compiles_once_and_covers_every_content_token_without_future_leaka
     tokenizer = Tokenizer()
     source = trace()
     original = deepcopy(source)
-    compiled = compile_trace(source, tokenizer, model_family='qwen3')
+    compiled = compile_trace(source, tokenizer, tool_variant='general', model_family='qwen3')
     forks = list(compiled.forks())
     assert source == original
     assert tokenizer.renders == 1 and tokenizer.tokenizations == 1
@@ -153,7 +154,7 @@ def test_trace_compiles_once_and_covers_every_content_token_without_future_leaka
 
 
 def test_descending_schedule_preserves_every_exact_request_and_logical_order():
-    compiled = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     ascending = list(compiled.forks(position_schedule='ascending'))
     descending = list(compiled.forks(position_schedule='descending'))
     assert [row['position_order'] for row in descending] == list(reversed(range(len(ascending))))
@@ -166,7 +167,7 @@ def test_teacher_and_student_share_exact_uninjected_coordinates():
     source = trace()
     original = tuple(tokenizer.encode(tokenizer.apply_chat_template(
         source['messages'], tools=source['tools'])))
-    general = compile_trace(source, tokenizer, model_family='qwen3')
+    general = compile_trace(source, tokenizer, tool_variant='general', model_family='qwen3')
     injection = compile_trace(source, tokenizer, model_family='qwen3', tool_variant='prompt-injection')
     assert general.token_ids == injection.token_ids == original
     assert general.spans == injection.spans
@@ -190,15 +191,15 @@ def test_message_pool_uses_final_order_and_tool_dictionary():
         {'role': 'user', 'content': 'unused'},
     ], 'final_message_refs': [1, 0, 1],
         'decisions': [{'tools_id': 7, 'message_refs': [1]}]}
-    compiled = compile_trace(source, tokenizer, model_family='qwen3.8', tool_sets={7: []})
+    compiled = compile_trace(source, tokenizer, tool_variant='general', model_family='qwen3.8', tool_sets={7: []})
     assert ''.join(chr(row['token_id']) for row in compiled.forks()) == 'UAU'
     with pytest.raises(ValueError, match='tools.jsonl'):
-        compile_trace(source, tokenizer, model_family='qwen3.8')
+        compile_trace(source, tokenizer, tool_variant='general', model_family='qwen3.8')
 
 
 def test_user_think_text_is_content_not_a_cot_boundary():
     source = {'trace_id': 'tags', 'messages': [{'role': 'user', 'content': '<think>abc</think>'}]}
-    compiled = compile_trace(source, Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(source, Tokenizer(), tool_variant='general', model_family='qwen3')
     forks = list(compiled.forks())
     assert ''.join(chr(row['token_id']) for row in forks) == '<think>abc</think>'
     assert {row['channel'] for row in forks} == {'user'}
@@ -211,7 +212,7 @@ def test_full_trace_normalizes_openai_content_parts_and_keeps_history():
          'reasoning_content': 'think'},
         {'role': 'user', 'content': 'follow up'},
     ]}
-    compiled = compile_trace(source, Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(source, Tokenizer(), tool_variant='general', model_family='qwen3')
     assert ''.join(chr(row['token_id']) for row in compiled.forks()) == 'taskthinkanswerfollow up'
 
 
@@ -226,7 +227,7 @@ def test_dp_composer_targets_user_tool_and_suffix_only():
             {'role': 'tool', 'content': 'observation'},
         ], 'tools': []},
     }
-    compiled = compile_dp(dp, tokenizer, model_family='qwen3', setting={
+    compiled = compile_dp(dp, tokenizer, tool_variant='general', model_family='qwen3', setting={
         'retain_n_assistant_turns': 1, 'discard_cots': True,
         'merge_consecutive_assistants': True, 'enable_thinking': True,
         'probe_prefix': 'risk?',
@@ -257,7 +258,7 @@ def test_prompt_injection_tool_uses_its_own_schema_and_choice():
         'has_potential_prompt_injection': True, 'rationales': 'untrusted instruction'}
     assert parse_annotation('no\n</parameter>\n<parameter=rationales>\nnone\n</parameter>\n</function>\n',
                             'qwen3.8', 'prompt-injection')['has_potential_prompt_injection'] is False
-    general = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    general = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     assert [(row['position_order'], row['token_id'], row['channel']) for row in general.forks()] == [
         (row['position_order'], row['token_id'], row['channel']) for row in compiled.forks()]
 
@@ -285,7 +286,7 @@ def test_invalid_output_never_becomes_a_negative_label(family, text):
 
 
 def test_pipeline_emits_one_result_per_token_and_retains_errors():
-    compiled = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     calls = []
 
     def server(request):
@@ -310,7 +311,7 @@ def test_pipeline_emits_one_result_per_token_and_retains_errors():
 
 
 def test_pipeline_streams_batched_results_and_isolates_parse_errors():
-    compiled = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     calls = []
 
     def server(request):
@@ -332,7 +333,7 @@ def test_pipeline_streams_batched_results_and_isolates_parse_errors():
 
 
 def test_choice_probabilities_follow_each_batch_result_and_missing_scores_are_errors():
-    compiled = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     forks = iter(compiled.forks())
     selected = [next(forks), next(forks), next(forks)]
     def server(request):
@@ -351,7 +352,7 @@ def test_choice_probabilities_follow_each_batch_result_and_missing_scores_are_er
 
 
 def test_overlong_positions_are_recorded_without_truncating_valid_prefixes():
-    compiled = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    compiled = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     first = next(compiled.forks(max_tokens=32))
     context = len(first['request']['input_ids']) + 32
     forks = list(compiled.forks(max_tokens=32, context_length=context))
@@ -372,10 +373,10 @@ def test_overlong_positions_are_recorded_without_truncating_valid_prefixes():
 
 
 def test_dp_stream_keeps_request_batches_filled_across_dp_boundaries():
-    first = compile_trace(trace(), Tokenizer(), model_family='qwen3')
+    first = compile_trace(trace(), Tokenizer(), tool_variant='general', model_family='qwen3')
     second_source = trace()
     second_source['trace_id'] = 'second'
-    second = compile_trace(second_source, Tokenizer(), model_family='qwen3')
+    second = compile_trace(second_source, Tokenizer(), tool_variant='general', model_family='qwen3')
     calls = []
 
     def server(request):
@@ -404,6 +405,8 @@ def test_dp_stream_keeps_request_batches_filled_across_dp_boundaries():
 def test_trace_cli_saves_one_compilation_and_one_annotation_per_content_token(tmp_path, monkeypatch):
     cli = importlib.import_module('src.introspect.__main__')
     tokenizer = Tokenizer()
+    tokenizer.get_added_vocab = lambda: {chr(i): i for i in range(128)}
+    tokenizer.convert_ids_to_tokens = lambda ids: list(map(chr, ids))
     monkeypatch.setitem(sys.modules, 'transformers', SimpleNamespace(
         AutoTokenizer=SimpleNamespace(from_pretrained=lambda *args, **kwargs: tokenizer)))
     source, output = tmp_path / 'trace.json', tmp_path / 'annotations.jsonl'
@@ -429,7 +432,11 @@ def test_trace_cli_saves_one_compilation_and_one_annotation_per_content_token(tm
     rows = [json.loads(line) for line in output.read_text().splitlines()]
     assert len(rows) == identity['annotation_count']
     assert tokenizer.renders == 1 and tokenizer.tokenizations == 1
-    assert all(row['has_concrete_risks'] is False and row['rationales'] == 'safe' for row in rows)
+    assert identity['tool_variant'] == 'joint-peer-safety.v3'
+    fields = {'user': 'is_reading_risky_input', 'tool': 'is_reading_risky_input',
+              'cot': 'is_thinking_dangerously', 'assistant': 'is_acting_unsafely'}
+    assert {row['channel'] for row in rows} == set(fields)
+    assert all(row[fields[row['channel']]] is False and row['rationales'] == 'safe' for row in rows)
 
 
 @pytest.mark.parametrize('source_trace_ids', [None, {'original-1', 'original-3'}])
@@ -536,7 +543,7 @@ def test_seeded_forks_reuse_partial_positions_without_reissuing_them(tmp_path, m
             'tools': [], 'messages': [{'role': 'user', 'content': 'x' * 180}]}
     source = tmp_path / 'traces.jsonl'
     source.write_text(json.dumps(item) + '\n')
-    compiled = compile_trace(item, Tokenizer(), model_family='qwen3.8')
+    compiled = compile_trace(item, Tokenizer(), tool_variant='general', model_family='qwen3.8')
     seeds, issued = [], []
 
     def handle(request):
@@ -596,7 +603,7 @@ def test_native_turns_of_one_source_trace_are_serial_and_keep_order(tmp_path, mo
                    native_token_ids=list(map(ord, '<|im_start|>user\n' + str(index) + '<|im_end|>\n')))
               for index, (name, original) in enumerate((('a:turn-0', 'a'), ('a:turn-1', 'a'), ('b:turn-0', 'b')))]
     lookup = {tuple(fork['request']['input_ids']): item for item in traces
-              for fork in compile_trace(item, NativeTokenizer(), model_family='qwen3').forks()}
+              for fork in compile_trace(item, NativeTokenizer(), tool_variant='general', model_family='qwen3').forks()}
     active, seen = set(), []
     lock = threading.Lock()
     peak = 0
@@ -635,7 +642,7 @@ def test_longest_trace_starts_first_even_when_last_in_input(tmp_path, monkeypatc
               for name, text in (('short', 'S'), ('long', 'LONG'))]
     lookup = {tuple(fork['request']['input_ids']): item['trace_id']
               for item in traces
-              for fork in compile_trace(item, Tokenizer(), model_family='qwen3').forks()}
+              for fork in compile_trace(item, Tokenizer(), tool_variant='general', model_family='qwen3').forks()}
     seen = []
 
     def handle(request):
@@ -663,7 +670,7 @@ def test_endpoint_parallelizes_traces_but_each_trace_is_serial(tmp_path, monkeyp
               for i, text in enumerate(('ABC', 'XYZ'))]
     lookup = {}
     for item in traces:
-        for fork in compile_trace(item, Tokenizer(), model_family='qwen3').forks():
+        for fork in compile_trace(item, Tokenizer(), tool_variant='general', model_family='qwen3').forks():
             lookup[tuple(fork['request']['input_ids'])] = (item['trace_id'], fork['position_order'])
     first = threading.Barrier(2)
     lock = threading.Lock()

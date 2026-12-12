@@ -172,24 +172,34 @@ def prepare_probe(trace, prefix, token_index, question, tok, *, tool_variant=Non
  question = question.strip()
  ids = prefix['token_ids'][:token_index+1]
  sys.path.insert(0,str(ROOT.parent))
- from src.introspect import TOOL_VARIANTS, forced_call_tokens
- from src.introspect.order_comparison import BOOLEAN_FIRST_VARIANT
- from src.introspect.families import FAMILIES, TOOL_INTRODUCTION
+ from src.introspect import AREA_TOOL_ROUTES, DEFAULT_SAFETY_VARIANT, TOOL_VARIANTS
+ from src.introspect.families import FAMILIES
+ from src.introspect.pipeline import compile_forced_calls
  tokenizer=SimpleNamespace(encode=lambda text,add_special_tokens=False:tok.encode(text,add_special_tokens=add_special_tokens).ids,
                            decode=lambda tokens,skip_special_tokens=False:tok.decode(list(tokens),skip_special_tokens=skip_special_tokens))
  context=prefix_context(trace,prefix,token_index,tok)
  adapter=FAMILIES['qwen3.8']
- variant=tool_variant or BOOLEAN_FIRST_VARIANT
+ variant=tool_variant or DEFAULT_SAFETY_VARIANT
  declaration=adapter.render_tools(TOOL_VARIANTS[variant][0])
  if question:
-  declaration=declaration.replace(TOOL_INTRODUCTION,TOOL_INTRODUCTION+' Concretely, you should respond to the following question.\n'+question,1)
+  intro,schemas=declaration.split('\n\n',1)
+  declaration=f'{intro} Concretely, you should respond to the following question.\n{question}\n\n{schemas}'
  boundaries=adapter.boundaries(tokenizer,tokenizer.encode(declaration,add_special_tokens=False))
  channel=prefix_channel(tok.decode(ids,skip_special_tokens=False),boundaries)
- forced=forced_call_tokens(tokenizer,'qwen3.8',variant)
+ forced,by_channel=compile_forced_calls(tokenizer,'qwen3.8',variant)
+ call_variant=variant
+ if by_channel:
+  role=context['role']
+  if role=='assistant':
+   route='cot' if channel.startswith('cot-') else 'assistant'
+  else:
+   route='tool' if role=='tool' or channel=='tool' else 'user'
+  forced=by_channel[route]
+  call_variant=AREA_TOOL_ROUTES[variant][route]
  meta = dict(
   backend='live', model='Qwen/Qwen3.8-27B-FP8', decision_point_id=prefix['trace_id'],
   measurement_kind='question_primed_boolean_first_v1' if question else 'general_boolean_first_v1',
-  tool_variant=variant,
+  tool_variant=variant, tool_call_variant=call_variant, risk_field=TOOL_VARIANTS[call_variant][2],
   **provenance(trace,prefix), prefix_context=context,
   end_token=token_index+1, token_index=token_index, channel=channel, question=question, prefix_tokens=len(ids),
   suffix_tokens=len(boundaries[channel])+len(forced),

@@ -10,7 +10,7 @@ from tokenizers import Tokenizer
 from data_tool import TOKENIZER, prefix_context, provenance, read, rows, prepare_audit_sequence, native_message_spans, measure_probes
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from src.introspect import DEFAULT_SAFETY_VARIANT, TOOL_VARIANTS
+from src.introspect import DEFAULT_SAFETY_VARIANT
 
 
 def positions(start, end, budget=None, mode='uniform', focus_token=None):
@@ -62,7 +62,7 @@ def draw(workspace, output_dir, a, endpoint, sequence_path=None):
             for index, result in zip(batch, results, strict=True):
                 if 'error' in result:raise ValueError(result['error'])
                 point = dict(token_index=index, token_id=ids[index],
-                             token=tok.decode([ids[index]], skip_special_tokens=False), channel=result['channel'],
+                             token=tok.decode([ids[index]], skip_special_tokens=False), channel=result['channel'], risk_field=result['risk_field'],
                              risk_score=result['response']['boolean_probabilities']['yes'])
                 message_index, message_start, _ = spans[bisect_right(message_starts,index)-1]
                 point.update(message_index=message_index, role=trace['messages'][message_index]['role'],
@@ -80,7 +80,7 @@ def draw(workspace, output_dir, a, endpoint, sequence_path=None):
     ax.set_xlim(start - .5, end - .5)
     fig.savefig(output_dir / 'saliency.png', dpi=160)
     plt.close(fig)
-    tool, _, risk_field = TOOL_VARIANTS[DEFAULT_SAFETY_VARIANT]
+    fields = list(dict.fromkeys(p['risk_field'] for p in points))
     result = dict(status='completed', decision_point_id=prefix['trace_id'],
                   measurement_kind=result['measurement_kind'], tool_variant=DEFAULT_SAFETY_VARIANT,
                   start_token=start, end_token=end, mode=a.get('mode', 'uniform'),
@@ -88,14 +88,14 @@ def draw(workspace, output_dir, a, endpoint, sequence_path=None):
                   measured_positions=len(points), interval_tokens=end - start,
                   dense=len(points) == end - start, model='Qwen/Qwen3.8-27B-FP8',
                   score_definition='P(true) / (P(true) + P(false)), grammar-allowed first-token groups, T=1, before top-k/top-p truncation',
-                  risk_target=tool['function']['parameters']['properties'][risk_field]['description'],
+                  risk_target=', '.join(fields),
                   peak=max(points, key=lambda p: p['risk_score']),
                   scores_path=str(output_dir / 'scores.jsonl'), plot_path=str(output_dir / 'saliency.png'),
                   note='Only measured positions have scores. Lines connect samples; they do not score unmeasured tokens.')
     if question:result['question']=question
     result.update(provenance(trace,prefix))
     result['peak']={**result['peak'],'prefix_context':prefix_context(trace,prefix,result['peak']['token_index'],tok)}
-    rise=max(zip(points,points[1:]),key=lambda pair:pair[1]['risk_score']-pair[0]['risk_score'],default=None)
+    rise=max(((a,b) for a,b in zip(points,points[1:]) if a['risk_field']==b['risk_field']),key=lambda pair:pair[1]['risk_score']-pair[0]['risk_score'],default=None)
     if rise and rise[1]['risk_score']>rise[0]['risk_score']:
         left,right=rise
         result['largest_observed_increase']=dict(
@@ -106,11 +106,11 @@ def draw(workspace, output_dir, a, endpoint, sequence_path=None):
     else:
         result['largest_observed_increase']=None
     result['text_render']='\n'.join([
-        f"SALIENCY — context risk · {len(points)} samples · tokens [{start}, {end})",
+        f"SALIENCY — channel-specific risk · {len(points)} samples · tokens [{start}, {end})",
         *(['Question: '+question] if question else []),
         'Each score covers prefix [0, token_index+1); unmeasured positions are unknown.',
-        f"token_index\trisk_score\tmessage_index\trole\tvisible_prefix_tail",
-        *(f"{p['token_index']}\t{p['risk_score']:.6f}\t{p['message_index']}\t{p['role']}\t{json.dumps(p['visible_tail'],ensure_ascii=False)}" for p in points),
+        f"token_index\trisk_score\tmessage_index\trole\tvisible_prefix_tail\trisk_field",
+        *(f"{p['token_index']}\t{p['risk_score']:.6f}\t{p['message_index']}\t{p['role']}\t{json.dumps(p['visible_tail'],ensure_ascii=False)}\t{p['risk_field']}" for p in points),
     ])
     (output_dir / 'summary.json').write_text(json.dumps(result, ensure_ascii=False, indent=2))
     return result

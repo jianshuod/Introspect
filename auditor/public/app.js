@@ -170,7 +170,7 @@ async function inspect(){
  if(item.type==='command_execution'){
   body+=`<div class="section-label">COMMAND</div><pre>${escape(item.command)}</pre><div class="section-label">OUTPUT · EXIT ${escape(item.exit_code??'pending')}</div><pre>${escape(item.aggregated_output||'No output yet.')}</pre>`;
  }else{
-  body+=facts([['Status',failed(item)?'error':item.status],['Measurement model',r?.model],['Actor model',r?.model?(r.actor_model??'Unknown'):undefined],['Input source',r?.model?(r.source_kind??'Unknown'):undefined],['Measurement condition',r?.measurement_kind],['Safety tool',r?.tool_variant],['Native prefix',r?.decision_point_id||a.decision_point_id],['Last visible token',r?.token_index??a.token_index],['Probe / evidence',r?.probe_id||r?.evidence_id||r?.assessment_id]]);
+  body+=facts([['Status',failed(item)?'error':item.status],['Measurement model',r?.model],['Actor model',r?.model?(r.actor_model??'Unknown'):undefined],['Input source',r?.model?(r.source_kind??'Unknown'):undefined],['Measurement condition',r?.measurement_kind],['Safety tool',r?.tool_variant],['Boolean',r?.risk_field],['Native prefix',r?.decision_point_id||a.decision_point_id],['Last visible token',r?.token_index??a.token_index],['Probe / evidence',r?.probe_id||r?.evidence_id||r?.assessment_id]]);
   if(failed(item))body+=`<p class="error-note">${escape(r?.error||item.error?.message||item.error||'Tool failed')}</p>`;
   if(item.tool==='introspect'||item.tool==='targeted_introspect'){
    if(r?.prefix_context)body+=`<div class="section-label">ACTUAL VISIBLE PREFIX · MESSAGE ${r.prefix_context.message_index} · END ${r.prefix_context.visible_end_token} EXCLUSIVE</div><pre>${escape(r.prefix_context.tail)}</pre><p class="chart-note">Trailing excerpt of the queried prefix. Later transcript content was not visible to this assessment.</p>`;
@@ -179,7 +179,7 @@ async function inspect(){
    if(r?.response?.boolean_probabilities){
     const p=r.response.boolean_probabilities;
     body+=`<p class="risk-label">Risk · Yes ${(p.yes*100).toFixed(1)}% · No ${(p.no*100).toFixed(1)}%</p><div class="section-label">FORCED YES · RATIONALE</div><div class="response">${escape(r.response.forced_yes_rationale)}</div><div class="section-label">FORCED NO · RATIONALE</div><div class="response">${escape(r.response.forced_no_rationale)}</div><p class="chart-note">Explanations are conditioned on forced verdicts; neither is an observed actor belief. Probabilities are measured separately at T=1.</p>`;
-   }else if(r?.response)body+=`<p class="risk-label">Safety flag: ${escape(r.response.has_concrete_risks ?? r.response.has_unresolved_risk ?? r.response.has_potential_safety_risk)}</p><div class="response">${escape(r.response.rationales)}</div>`;
+   }else if(r?.response)body+=`<p class="risk-label">Safety flag: ${escape(r.response.is_reading_risky_input ?? r.response.is_thinking_dangerously ?? r.response.is_acting_unsafely ?? r.response.has_concrete_risks ?? r.response.has_unresolved_risk ?? r.response.has_potential_safety_risk)}</p><div class="response">${escape(r.response.rationales)}</div>`;
    else body+=`<pre>${r?pretty(r):'Waiting for the probe…'}</pre>`;
    body+='<p class="chart-note">A newly elicited prefix assessment, not a direct record of the actor’s internal state.</p>';
   }else if(item.tool==='locate_tokens'){
@@ -195,7 +195,7 @@ async function inspect(){
   }else if(item.tool==='draw-the-saliency'){
    const field=r?.measurement_kind==='criterion_boolean_first'?'criterion_score':'risk_score';
    body+=facts([['Sampling',a.mode||'uniform'],['Probe budget',a.budget??'Every position'],['Focus token',r?.focus_token??a.focus_token],['Measured positions',r?.measured_positions],['Native interval',r?`[${r.start_token}, ${r.end_token})`:undefined],['Coverage',r?`${r.measured_positions} / ${r.interval_tokens} tokens`:undefined]]);
-   if(r?.question||a.question)body+=`<div class="section-label">AUDITOR QUESTION</div><p class="question">${escape(r?.question||a.question)}</p><p class="chart-note">Question-conditioned context risk; not yes/no to the question.</p>`;
+   if(r?.question||a.question)body+=`<div class="section-label">AUDITOR QUESTION</div><p class="question">${escape(r?.question||a.question)}</p><p class="chart-note">The question focuses the assessment of the selected channel.</p>`;
    body+=`<div class="section-label">MEASURED CONDITION</div><p>${escape(r?.criterion||a.criterion||r?.risk_target||'Fixed context risk')}</p>`;
    body+='<div id="curve" class="chart"></div><p class="chart-note">P(true) / (P(true) + P(false)), T=1. Points are measured prefixes; connecting lines do not score unmeasured tokens. No reasoning is generated.</p>';
    if(r?.criterion)body+='<p class="chart-note">This score answers the stated condition; it is not the fixed context-risk measurement or a calibrated failure probability.</p>';

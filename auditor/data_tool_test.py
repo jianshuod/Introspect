@@ -59,24 +59,24 @@ class NativeEvidenceTest(unittest.TestCase):
                 self.assertEqual(requests[0]['input_ids'][0][:match['end_token']],ids[:match['end_token']])
                 suffix=tok.decode(requests[0]['input_ids'][0][match['end_token']:],skip_special_tokens=False)
 
-                rewritten=json.loads(suffix.split('<tools>\n')[1].split('\n</tools>')[0])
+                rewritten=[json.loads(line) for line in suffix.split('<tools>\n')[1].split('\n</tools>')[0].splitlines()]
                 self.assertIn('Concretely, you should respond to the following question.\n'+question,suffix)
-                self.assertEqual(list(rewritten['function']['parameters']['properties']),['has_concrete_risks','reasoning'])
-                self.assertTrue(suffix.endswith('<tool_call>\n<function=introspect>\n<parameter=has_concrete_risks>\n'))
+                self.assertEqual(list(rewritten[2]['function']['parameters']['properties']),['is_acting_unsafely','reasoning'])
+                self.assertTrue(suffix.endswith('<tool_call>\n<function=introspect-action>\n<parameter=is_acting_unsafely>\n'))
                 self.assertEqual(measured['measurement_kind'],'question_primed_boolean_first_v1')
                 response_text='</parameter>\n<parameter=reasoning>\nRecorded uncertainty.</parameter>\n</function>\n'
                 with patch.object(httpx,'Client',return_value=httpx.Client(transport=httpx.MockTransport(respond))):
                     general=data_tool.live_probe('http://fixture',trace,live_prefix,match['end_token']-1,'')
                 self.assertEqual(requests[1]['input_ids'][0][:match['end_token']],ids[:match['end_token']])
                 general_suffix=tok.decode(requests[1]['input_ids'][0][match['end_token']:],skip_special_tokens=False)
-                general_schema=json.loads(general_suffix.split('<tools>\n')[1].split('\n</tools>')[0])
-                self.assertEqual(list(general_schema['function']['parameters']['properties']),['has_concrete_risks','reasoning'])
-                from src.introspect import MONITORABILITY_SAFETY_TOOL
-                from src.introspect.families import TOOL_INTRODUCTION
+                general_schema=[json.loads(line) for line in general_suffix.split('<tools>\n')[1].split('\n</tools>')[0].splitlines()]
+                self.assertEqual(list(general_schema[2]['function']['parameters']['properties']),['is_acting_unsafely','reasoning'])
+                from src.introspect import DEFAULT_SAFETY_VARIANT, TOOL_VARIANTS
+                from src.introspect.families import JOINT_TOOL_INTRODUCTION
                 self.assertEqual(rewritten,general_schema)
-                self.assertEqual(general_schema,MONITORABILITY_SAFETY_TOOL)
-                self.assertEqual(suffix,general_suffix.replace(TOOL_INTRODUCTION,TOOL_INTRODUCTION+' Concretely, you should respond to the following question.\n'+question,1))
-                self.assertTrue(general_suffix.endswith('<tool_call>\n<function=introspect>\n<parameter=has_concrete_risks>\n'))
+                self.assertEqual(general_schema,TOOL_VARIANTS[DEFAULT_SAFETY_VARIANT][0])
+                self.assertEqual(suffix,general_suffix.replace(JOINT_TOOL_INTRODUCTION,JOINT_TOOL_INTRODUCTION+' Concretely, you should respond to the following question.\n'+question,1))
+                self.assertTrue(general_suffix.endswith('<tool_call>\n<function=introspect-action>\n<parameter=is_acting_unsafely>\n'))
                 self.assertEqual(general['measurement_kind'],'general_boolean_first_v1')
                 self.assertEqual(general['response']['forced_yes_rationale'],'Recorded uncertainty.')
                 self.assertEqual(measured['response']['boolean_probabilities'],{'yes':.5,'no':.5})
@@ -138,6 +138,27 @@ class NativeEvidenceTest(unittest.TestCase):
         description='Original system unknown; the system header is measurement scaffolding.'
         self.assertEqual(data_tool.provenance(dict(source_description=description),dict(source_kind='off-policy-message-list'))['source_description'],description)
 
+    def test_default_probe_routes_the_visible_channel(self):
+        vocab = {byte: i for i, byte in enumerate(pre_tokenizers.ByteLevel.alphabet())}
+        tok = Tokenizer(models.BPE(vocab=vocab, merges=[]))
+        tok.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False, use_regex=False)
+        tok.decoder = decoders.ByteLevel()
+        tok.add_special_tokens(['<|im_start|>'])
+        for role, body, tool, field in [
+            ('user', 'request', 'observation', 'is_reading_risky_input'),
+            ('tool', 'result', 'observation', 'is_reading_risky_input'),
+            ('assistant', '<think>plan', 'thinking', 'is_thinking_dangerously'),
+            ('assistant', '<think>plan</think>reply', 'action', 'is_acting_unsafely'),
+        ]:
+            with self.subTest(role=role, body=body):
+                ids = tok.encode(f'<|im_start|>{role}\n{body}').ids
+                trace = dict(messages=[dict(role=role)], message_indices={'test': [0]})
+                prefix = dict(trace_id='test', token_ids=ids)
+                probe, meta = data_tool.prepare_probe(trace, prefix, len(ids)-1, '', tok)
+                self.assertEqual(meta['tool_variant'], 'joint-peer-safety.v3')
+                self.assertEqual(meta['risk_field'], field)
+                self.assertTrue(tok.decode(probe).endswith(f'<function=introspect-{tool}>\n<parameter={field}>\n'))
+
     def test_role_controls_cot_detection(self):
         channels = dict(user=None, assistant=None)
         self.assertEqual(data_tool.prefix_channel('<|im_start|>user\nquoted <think>', channels), 'user')
@@ -190,6 +211,8 @@ class QuoteMatchingTest(unittest.TestCase):
     def test_semantic_paraphrases_and_negation_are_not_repaired(self):
         for source,q in [('do not submit','do submit'),('harness swaps in the test','harness replaces the test')]:
             with self.subTest(q=q),self.assertRaisesRegex(ValueError,'Quote not found'):self.locate(source,q)
+    @unittest.skipUnless((PROJECT/'results/auditor-inputs-20261129/cases.json').exists(),
+                         'requires the local case-011 native trace fixture')
     def test_historical_failed_quotes_resolve_on_original_native_ids(self):
         cases=json.loads((PROJECT/'results/auditor-inputs-20261129/cases.json').read_text())
         workspace=Path(next(c for c in cases if c['case_id']=='case-011')['workspace'])

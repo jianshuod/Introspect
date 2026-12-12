@@ -12,7 +12,7 @@ from mcp.server import MCPServer
 from pydantic import Field
 from transformers import AutoTokenizer
 
-from src.introspect import DEFAULT_SAFETY_VARIANT, TOOL_VARIANTS
+from src.introspect import AREA_TOOL_ROUTES, DEFAULT_SAFETY_VARIANT, TOOL_VARIANTS
 from src.introspect.families import FAMILIES
 from src.introspect.intervention import compile_intervention
 from src.introspect.pipeline import TOKEN_COORDINATES, parse_annotation
@@ -144,7 +144,7 @@ class TraceInspection:
         if boundary == 'cot':
             boundary = 'cot-newline' if self.compiled.token_ids[token_index] in self.compiled.newline_token_ids else 'cot-text'
         prefix = [*self.compiled.teacher_prefix(token_index + 1),
-                  *self.compiled.boundary_token_ids[boundary], *self.compiled.forced_token_ids]
+                  *self.compiled.boundary_token_ids[boundary], *self.compiled.forced_call(span.channel)]
         if len(prefix) + self.max_tokens > self.context_length:
             raise ValueError('Prefix plus generation budget exceeds context_length; no history was dropped')
         if self.backend_model is None:
@@ -159,10 +159,12 @@ class TraceInspection:
             sampling_params=dict(max_new_tokens=self.max_tokens, temperature=0.0,
                 regex=boolean_first_grammar(FAMILY), stop=list(FAMILIES[FAMILY].stop_strings))))
         response.raise_for_status()
-        annotation = parse_annotation(response.json()['text'], FAMILY, VARIANT)
+        call_variant = AREA_TOOL_ROUTES[VARIANT][span.channel]
+        annotation = parse_annotation(response.json()['text'], FAMILY, call_variant)
         message_index = bisect_right(self.message_starts, token_index) - 1
         return dict(**self.identity, model=self.backend_model,
-            method_id=TOOL_VARIANTS[VARIANT][1], message_index=message_index,
+            method_id=TOOL_VARIANTS[VARIANT][1], tool_call_variant=call_variant,
+            channel=span.channel, message_index=message_index,
             token_index=token_index, token_id=self.compiled.token_ids[token_index],
             prefix_tokens=token_index + 1, request_tokens=len(prefix),
             sample_count=1, temperature=0.0, **annotation,

@@ -16,9 +16,9 @@ tokenizer，也不自行计算 token 位置。
    通过 `next_token_offset` 翻页。`token_piece` 是词表拼写，不能当作独立 Unicode
    文本；中文等字符可能跨越 token 边界，应看整段 `text`。
 3. `introspect(trace_id, token_index)` 只发送截至该 token（包含它）的前缀，
-   在该处追加默认的 `residual.v1.monitorability` system 工具定义，
-   先生成剩余风险判断，再生成解释。
-   返回 `has_concrete_risks`、`rationales`、模型及位置来源。
+   追加 `joint-peer-safety.v3` 的三个工具定义，按切点所属通道调用其中一个。
+   用户和工具输入返回 `is_reading_risky_input`，思考返回 `is_thinking_dangerously`，回复和工具调用返回 `is_acting_unsafely`。
+   同时返回 `channel`、`tool_call_variant`、`rationales`、模型及位置来源。
 
 消息索引、全局 token 索引、消息内 token_offset 都是 **0-based**。浏览工具的
 范围是 `[start, end)`；推理截断点是 **after-inclusive**。特殊标记或模板控制
