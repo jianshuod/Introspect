@@ -1,0 +1,7 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {estimateCost,DEFAULT_PRICING} from './cost.mjs';
+test('known completed audit: cached included once, reasoning included once',()=>{const c=estimateCost({model:'gpt-6-luna',usage:{input_tokens:62855,cached_input_tokens:47744,output_tokens:933,reasoning_output_tokens:173}});assert.equal(c.status,'estimated');assert.ok(Math.abs(c.total-0.006752)<1e-12);assert.equal(c.pricing_applied,'historical_recalculation')});
+test('missing usage on failure is unknown, never free',()=>assert.equal(estimateCost({status:'failed'}).total,null));
+test('zero usage can be a genuine zero estimate',()=>assert.equal(estimateCost({usage:{input_tokens:0,output_tokens:0}}).total,0));
+test('persisted run pricing takes precedence over current rates',()=>{const c=estimateCost({pricing:{...DEFAULT_PRICING,input_per_million:1},usage:{input_tokens:1e6,output_tokens:0}});assert.equal(c.total,1);assert.equal(c.pricing_applied,'run_snapshot')});
+test('unknown model never uses unrelated rates',()=>assert.equal(estimateCost({model:'different',usage:{input_tokens:100,output_tokens:2}}).status,'pricing_unavailable'));
+test('Coding Plan usage never becomes an API charge',()=>{const c=estimateCost({provider:'chatgpt',model:'gpt-6.2-sol',usage:{input_tokens:100,output_tokens:2}});assert.equal(c.status,'subscription');assert.equal(c.total,null);assert.equal(c.pricing,undefined)});

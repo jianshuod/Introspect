@@ -1,0 +1,7 @@
+.env
+node_modules/
+data/
+runs/
+*.log
+*.pid
+__pycache__/

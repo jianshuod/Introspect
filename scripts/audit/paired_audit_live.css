@@ -1,0 +1,32 @@
+.score-audit .trace-nav {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  max-width: 100%;
+}
+
+.score-audit .trace-nav .next-annotated {
+  min-height: 34px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  color: var(--ink);
+  font: 600 11px/1.2 var(--sans);
+  white-space: nowrap;
+}
+
+.score-audit .trace-nav .next-annotated:hover:enabled {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  text-decoration: none;
+}
+
+.score-audit .trace-nav .next-annotated:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.score-audit .trace-nav .next-annotated:disabled {
+  border-color: var(--line);
+  color: var(--line-strong);
+}

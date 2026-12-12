@@ -1,0 +1,19 @@
+{
+  "name": "mind-reader-auditor",
+  "version": "1.0.0",
+  "description": "",
+  "scripts": {
+    "start": "node cli.mjs",
+    "viewer": "node viewer.mjs",
+    "test": "node --test tests.mjs transcript.test.mjs auditor.test.mjs harness.test.mjs batch.test.mjs evidence.test.mjs cost.test.mjs routerlink.test.mjs review-contract.test.mjs compare-ablation.test.mjs viewer.test.mjs run-filters.test.mjs && ${AUDIT_PYTHON:-../.venv-inscope/bin/python} -m unittest saliency_test.py data_tool_test.py continuations_test.py continuation_views_test.py native_starts_test.py"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@openai/codex-sdk": "^0.172.0",
+    "dotenv": "^18.0.10"
+  },
+  "type": "module"
+}

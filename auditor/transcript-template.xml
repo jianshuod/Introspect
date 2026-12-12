@@ -1,0 +1,6 @@
+<original_transcript>
+  <tool_definitions recorded="{{tools_recorded}}" encoding="json">{{tools}}</tool_definitions>
+  <messages>
+{{messages}}
+  </messages>
+</original_transcript>
