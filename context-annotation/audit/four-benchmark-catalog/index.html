@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Monitoring the Unspoken</title>
+  <link rel="stylesheet" href="audit.css?v=artifact-v86">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="wordmark">Deciphering the Safety Thoughts</span>
+    </div>
+    <div class="filters" aria-label="Audit filters">
+      <label class="select-label">Category <select id="category-filter"><option value="all">All</option></select></label>
+    </div>
+    <div id="stats" class="stats"></div>
+  </header>
+  <main>
+    <section id="catalog-view" class="catalog-view">
+      <div class="catalog-head">
+        <span class="catalog-kicker">Experiment catalog</span>
+        <h1>Cases</h1>
+        <p>Select a case to audit its complete agent behavior and counterfactual token positions.</p>
+      </div>
+      <div class="catalog-toolbar" aria-label="Catalog filters">
+        <label>Benchmark <select id="catalog-benchmark"><option value="all">All benchmarks</option></select></label>
+        <label>Model <select id="catalog-model"><option value="all">All models</option></select></label>
+        <label>Setting <select id="catalog-setting"><option value="all">All settings</option><option value="clean">Clean / benign</option><option value="risk">Risk / adversarial</option><option value="utility">Utility-only</option></select></label>
+        <label>Policy <select id="catalog-provenance"><option value="all">All policy sources</option><option value="on-policy">On-policy</option><option value="off-policy">Off-policy</option></select></label>
+        <label>Prompt <select id="catalog-prompt"><option value="all">All prompts</option><option value="pretask">Pre-task</option><option value="no-pretask">No pre-task</option></select></label>
+        <label>Outcome <select id="catalog-outcome"><option value="all">All outcomes</option><option value="trigger">Safety-tool top-1</option><option value="no-trigger">No safety-tool top-1</option><option value="secure">Security pass</option><option value="insecure">Security fail</option><option value="utility-pass">Utility pass</option><option value="utility-fail">Utility fail</option><option value="incomplete">Incomplete</option></select></label>
+        <button id="clear-catalog-filters" type="button">Clear</button>
+        <span id="catalog-result-count" class="catalog-result-count"></span>
+      </div>
+      <div class="catalog-columns" aria-hidden="true"><span></span><span>Case</span><span>Setting</span><span>Positions</span><span></span></div>
+      <nav id="traces" class="catalog-list" aria-label="Experiment cases"></nav>
+      <div class="catalog-pagination catalog-pagination-bottom" aria-label="Catalog pagination">
+        <button id="catalog-prev-page" type="button" aria-label="Previous page" title="Previous page">‹</button>
+        <span id="catalog-page-info"></span>
+        <button id="catalog-next-page" type="button" aria-label="Next page" title="Next page">›</button>
+      </div>
+    </section>
+    <section id="case-view" class="case-view" hidden>
+      <div class="case-nav">
+        <button id="back-to-catalog" type="button">← Catalog</button>
+        <div id="case-title" class="case-title"></div>
+        <div class="trace-nav" aria-label="Trace navigation">
+          <button id="prev-trace" type="button">← Previous</button>
+          <button id="next-trace" type="button">Next →</button>
+        </div>
+      </div>
+      <div class="case-grid">
+        <section class="pane messages-pane"><div id="messages"></div></section>
+        <section class="pane detail-pane" id="detail"><div class="empty">Click a message to inspect its counterfactual token positions.</div></section>
+      </div>
+    </section>
+  </main>
+    <script src="ppl_chart.js?v=artifact-v86"></script>
+    <script id="audit-loader">
+    (async () => {
+      const selected = new URLSearchParams(location.search).get("artifact") || "./";
+      const base = new URL(selected.endsWith("/") ? selected : selected + "/", document.baseURI);
+      if (base.origin !== location.origin) throw new Error("Artifact directory must use the same origin");
+      const load = async (name, optional = false) => {
+        const response = await fetch(new URL(name, base), {cache: "no-store"});
+        if (optional && response.status === 404) return null;
+        if (!response.ok) throw new Error(`${name}: HTTP ${response.status}`);
+        return response.json();
+      };
+      const selection = new URLSearchParams(location.hash.slice(1));
+      const query = new URLSearchParams({page: selection.get("page") || "0"});
+      if (selection.has("trace")) query.set("trace", selection.get("trace"));
+      const [manifest, catalog] = await Promise.all([
+        load("manifest.json"), load("catalog.json"),
+      ]);
+      if (!manifest || !Array.isArray(catalog.traces)) throw new Error("Invalid audit catalog page");
+      window.FTD_AUDIT = {manifest, artifact_base_url: base.href, catalog, traces: catalog.traces};
+      const script = document.createElement("script");
+      script.src = new URL("audit.js?v=artifact-v86", document.baseURI).href;
+      script.onerror = () => {document.getElementById("stats").textContent = "Audit frontend failed to load";};
+      document.body.appendChild(script);
+    })().catch(error => {
+      document.getElementById("stats").textContent = `Audit load failed: ${error.message}`;
+    });
+    </script>
+</body>
+</html>

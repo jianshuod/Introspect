@@ -17,6 +17,7 @@ from build_adaptive_audit import transcript_view
 from src.introspect.area_sampling import area_positions, message_position_ranges
 
 
+FRONTEND_DIR = Path(__file__).resolve().parents[2] / 'context-annotation/audit/single-case'
 ASSETS = {'/': 'score-case.html', '/score-case.html': 'score-case.html',
           '/case.js': 'score-case.js', '/score-case.css': 'score-case.css', '/audit.css': 'audit.css'}
 MIME = {'.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css'}
@@ -151,7 +152,7 @@ class Audit:
             self.judge_report = gzip.compress(orjson.dumps(report), compresslevel=1)
         self.tokenizer = Tokenizer.from_file(str(Path(self.config['tokenizer']) / 'tokenizer.json'))
         self.assets = {route: (template / name).read_bytes() for route, name in ASSETS.items()}
-        self.assets['/score-case.css'] += b'\n' + Path(__file__).with_name('paired_audit_live.css').read_bytes()
+        self.assets['/score-case.css'] += b'\n' + (FRONTEND_DIR / 'paired_audit_live.css').read_bytes()
         self.sycophancy = cheatbench_labels is not None and all(
             trace.startswith('cheatbench:sycophancy_') for trace in self.case_ids
         )
@@ -214,7 +215,7 @@ class Audit:
         if self.sycophancy:
             js = js.replace('  const meta = catalog[caseId];',
                             '  const meta = catalog[caseId];\n  void renderSycophancyJudge(caseId, request);', 1)
-        live = Path(__file__).with_name('paired_audit_live.js').read_text()
+        live = (FRONTEND_DIR / 'paired_audit_live.js').read_text()
         self.assets['/case.js'] = (
             f'const judgeVerdicts = {orjson.dumps(verdicts).decode()};\n'
             f'const showCollectionStatus = {orjson.dumps(verification_log is not None).decode()};\n'
@@ -363,7 +364,7 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('run', type=Path)
-    parser.add_argument('template', type=Path)
+    parser.add_argument('template', type=Path, nargs='?', default=FRONTEND_DIR)
     parser.add_argument('--also-run', action='append', type=Path, default=[])
     parser.add_argument('--cheatbench-labels', type=Path)
     parser.add_argument('--judge-report', type=Path)
